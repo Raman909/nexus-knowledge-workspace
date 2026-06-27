@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: intel-workspace-api
+    runtime: python
+    rootDir: backend
+    plan: free            # NOTE: persistent disks need a paid plan; on free,
+                          # storage is ephemeral and the service cold-starts after idle.
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      # faiss-cpu==1.7.4 has wheels for 3.11 only (NOT 3.12+). Keep this at 3.11.
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      # HuggingFace is the working provider for you (Gemini key is quota-blocked).
+      - key: LLM_PROVIDER
+        value: huggingface          # switch to "gemini" once you have a quota-bearing key
+      - key: HF_API_KEY
+        sync: false                 # set in the Render dashboard
+      - key: HF_LLM_MODEL
+        value: meta-llama/Llama-3.1-8B-Instruct
+      - key: HF_EMBED_MODEL
+        value: sentence-transformers/all-MiniLM-L6-v2
+      # Optional Gemini fallback (only used if HF fails and this key has quota):
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_LLM_MODEL
+        value: gemini-2.0-flash
+      - key: GEMINI_EMBED_MODEL
+        value: models/text-embedding-004
+      - key: TAVILY_API_KEY
+        sync: false
+      # Set this to your Vercel URL after deploying the frontend, e.g.
+      #   https://your-app.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+    # Uncomment on a paid plan to persist the graph/memory across deploys:
+    # disk:
+    #   name: kb-storage
+    #   mountPath: /var/data/storage
+    #   sizeGB: 1
+    # And add an env var STORAGE_DIR=/var/data/storage so the app writes there.
