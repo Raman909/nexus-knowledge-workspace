@@ -19,7 +19,7 @@ from services.llm_provider import LLMProvider, parse_json
 
 logger = logging.getLogger("extractor")
 
-_MAX_CHARS = 6000
+_MAX_CHARS = 3500
 
 _SYSTEM = (
     "You are a knowledge extraction engine. Extract structured knowledge from text. "
@@ -62,7 +62,9 @@ class Extractor:
             '"confidence": 0.0}],\n'
             '  "noise_elements": [{"element": "", "reason_excluded": ""}]\n'
             "}\n"
-            "Only include items actually supported by the text. Use [] for empty categories."
+            "Only include items actually supported by the text. Use [] for empty categories. "
+            "Include AT MOST 8 items per category and keep every string under 200 characters "
+            "so the JSON stays compact and complete."
         )
 
     # -- conversion --------------------------------------------------------

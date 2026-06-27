@@ -67,6 +67,48 @@ def parse_json(text: str) -> Any:
     return json.loads(extract_json(text))
 
 
+def salvage_json(text: str) -> Optional[str]:
+    """Best-effort recovery of a *truncated* JSON object/array.
+
+    Trims to the last complete element, then closes any still-open brackets in
+    correct nesting order. Returns a valid JSON string, or None if unsalvageable.
+    Missing trailing fields are simply dropped (downstream Pydantic models default
+    their lists to empty), so a truncated extraction still yields usable data.
+    """
+    s = extract_json(text)
+    if not s:
+        return None
+    cut = max(s.rfind("}"), s.rfind("]"))
+    if cut == -1:
+        return None
+    s = s[: cut + 1]
+    stack: list[str] = []
+    in_str = esc = False
+    for ch in s:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            stack.append("}")
+        elif ch == "[":
+            stack.append("]")
+        elif ch in "}]" and stack:
+            stack.pop()
+    candidate = s + "".join(reversed(stack))
+    try:
+        json.loads(candidate)
+        return candidate
+    except json.JSONDecodeError:
+        return None
+
+
 class LLMError(Exception):
     pass
 
@@ -96,6 +138,7 @@ class LLMProvider:
             "HF_EMBED_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
         ).strip()
         self.hf_base = os.getenv("HF_API_BASE", HF_ROUTER_DEFAULT).rstrip("/")
+        self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "2048"))
 
         # Gemini config
         self.gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -226,7 +269,14 @@ class LLMProvider:
             json.loads(cleaned)
             return cleaned
         except json.JSONDecodeError:
-            logger.info("json_mode output did not parse; attempting one repair retry")
+            pass
+        # Recover a truncated response without spending another API call.
+        salvaged = salvage_json(text)
+        if salvaged is not None:
+            logger.info("json_mode output was truncated; salvaged partial JSON")
+            return salvaged
+        # Last resort: one repair retry.
+        logger.info("json_mode output did not parse; attempting one repair retry")
         repair_prompt = (
             "The following text was supposed to be valid JSON but is not. "
             "Return ONLY the corrected, valid JSON value with no commentary or markdown.\n\n"
@@ -236,9 +286,13 @@ class LLMProvider:
         cleaned = extract_json(repaired)
         try:
             json.loads(cleaned)
-        except json.JSONDecodeError as exc:
-            raise LLMParseError(f"Model did not return valid JSON after repair: {exc}") from exc
-        return cleaned
+            return cleaned
+        except json.JSONDecodeError:
+            pass
+        salvaged = salvage_json(repaired)
+        if salvaged is not None:
+            return salvaged
+        raise LLMParseError("Model did not return valid JSON after repair and salvage")
 
     # -- HuggingFace -------------------------------------------------------
 
@@ -255,7 +309,7 @@ class LLMProvider:
                 {"role": "system", "content": sys_text},
                 {"role": "user", "content": prompt},
             ],
-            "max_tokens": 1024,
+            "max_tokens": self.max_tokens,
             "temperature": 0.3,
         }
         data = await self._hf_post(url, headers, payload)
@@ -331,7 +385,7 @@ class LLMProvider:
 
     async def _gemini_complete(self, prompt: str, system: Optional[str], json_mode: bool) -> str:
         genai = self._genai_module()
-        gen_config: dict[str, Any] = {"temperature": 0.3}
+        gen_config: dict[str, Any] = {"temperature": 0.3, "max_output_tokens": self.max_tokens}
         if json_mode:
             gen_config["response_mime_type"] = "application/json"
         model = genai.GenerativeModel(
