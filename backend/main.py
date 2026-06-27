@@ -111,8 +111,8 @@ app = FastAPI(title="Intelligence Workspace API", version="1.0.0", lifespan=life
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
-    # Allow any localhost/127.0.0.1 port in dev (Vite may pick 5173, 5174, ...).
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    # Allow any localhost port in dev, and any *.vercel.app deployment in prod.
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?|https://([a-z0-9-]+\.)*vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],  # required so multipart upload preflight succeeds
