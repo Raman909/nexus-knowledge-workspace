@@ -2,9 +2,9 @@ services:
   - type: web
     name: intel-workspace-api
     runtime: python
-    rootDir: backend
-    plan: free            # NOTE: persistent disks need a paid plan; on free,
-                          # storage is ephemeral and the service cold-starts after idle.
+    rootDir: backend           # service lives in backend/, render.yaml stays at repo root
+    plan: free                 # NOTE: persistent disks need a paid plan; on free,
+                               # storage is ephemeral and the service cold-starts after idle.
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
